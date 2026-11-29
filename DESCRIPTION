@@ -24,4 +24,10 @@ Imports:
     scam,
     qpcR,
     tibble,
-    magrittr
+    magrittr,
+    devtools,
+    clootl
+Suggests: 
+    knitr,
+    rmarkdown
+VignetteBuilder: knitr

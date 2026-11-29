@@ -21,6 +21,8 @@
 #'
 #' @returns A tibble with identifiers of communities in a pair (\code{c1, c2}), topological (Euclidean) distance between the communities (\code{d_dist}), difference in environmental conditions (\code{d_env}), phylogenetic difference (\code{d_phyl}), and trait difference (\code{d_trait}).
 #'
+#' @import devtools
+#' @import clootl
 #' @importFrom ape rtree
 #' @importFrom tidyr expand_grid
 #'
@@ -116,11 +118,19 @@ rand_pair_diff <- function(comdata, envdata, npairs = 1000, env_idx, com_idx, tr
 
   }
 
+  out <- bind_cols(
+    out,
+    out_dist
+  )
+
+  # this bit to avoid weird model outputs in case of perfect multicollinearity
+  if(cor(out$d_dist, out$d_env) == 1){
+    warning("in enfiltest::rand_pair_diff() \n Perfect correlation between env and dist \n adding a small error")
+    out$d_dist <- out$d_dist + rnorm(n = length(out$d_dist), mean = 0, sd = sd(out$d_dist)*0.05)
+  }
+
   return(
-    bind_cols(
-      out,
-      out_dist
-    )
+    out
   )
 
 }

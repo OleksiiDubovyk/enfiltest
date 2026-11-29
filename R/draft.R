@@ -4,11 +4,11 @@
 # # install.packages("devtools")
 # library(devtools)
 #
+# # install.packages("ape", dependencies = T)
+# library(ape)
+#
 # # devtools::install_github("eliotmiller/clootl")
 # library(clootl)
-#
-# # install.packages("ape")
-# library(ape)
 #
 # # devtools::install_github("OleksiiDubovyk/FilterABM")
 # library(FilterABM)
@@ -174,7 +174,9 @@
 #
 # df1_com %>%
 #   ggplot(aes(x = trait_cat, y = trait_cont, color = factor(trait_cat))) +
-#   geom_jitter()
+#   geom_jitter() +
+#   xlab("Categorical trait") + ylab("Continuous trait") +
+#   labs(color = "Category") + theme(legend.position = "none")
 #
 # df1_com <- df1_com %>%
 #   group_by(species) %>%
@@ -191,17 +193,55 @@
 #          trait_d4 = (trait_d4/mt) %>% round(4)) %>%
 #   select(-mt)
 #
-# df1_com <- df1_com[sample(1:nrow(df1_com), size = 100000),]
+# df1_com %>%
+#   pivot_longer(cols = c("trait_d1", "trait_d2", "trait_d3", "trait_d4"), names_to = "Trait", values_to = "val") %>%
+#   ggplot(aes(x = trait_cont, y = val, color = Trait)) +
+#   geom_point() +
+#   xlab("Continuous trait") + ylab("Distribution trait") +
+#   theme(legend.position = "none")
 #
-# df1_com <- df1_com %>% mutate(species = paste0("t", species))
+# ggplot() +
+#   geom_point(aes(x = trait_cont, y = trait_d1), data = df1_com)
 #
-# usethis::use_data(df1_com, overwrite = T)
-# usethis::use_data(df1_env)
-# usethis::use_data(df1_phyl)
+# # df1_com <- df1_com[sample(1:nrow(df1_com), size = 100000),]
+# #
+# # df1_com <- df1_com %>% mutate(species = paste0("t", species))
+#
+# # usethis::use_data(df1_com, overwrite = T)
+# # usethis::use_data(df1_env)
+# # usethis::use_data(df1_phyl)
 #
 # df1_trait_cat_dist <- outer(c(-4.5, -3, -1, 1.5, 3.5), c(-4.5, -3, -1, 1.5, 3.5), '-') %>% abs()
-# usethis::use_data(df1_trait_cat_dist, overwrite = T)
+# # usethis::use_data(df1_trait_cat_dist, overwrite = T)
 #
+# # illust
+#
+# f1 <- ggplot() +
+#   geom_bin_2d(aes(x = timestep, y = trait), data = runsim$lcs) +
+#   scale_fill_gradientn(colours = terrain.colors(10)) +
+#   geom_line(aes(x = timestep, y = trait), data = runsim$lcs %>% group_by(timestep) %>% summarise(trait = mean(trait))) +
+#   xlab("Time step") + ylab("Trait") + theme(legend.position = "none") +
+#   geom_vline(xintercept = 1000, lty = 2, color = "darkred")
+#
+# f2 <- runsim$lcs %>%
+#   group_by(timestep, patch) %>%
+#   summarise(trait = mean(trait), .groups = "drop") %>%
+#   ggplot(aes(x = timestep, y = patch, fill = trait)) +
+#   scale_fill_gradientn(colours = terrain.colors(10)) +
+#   geom_tile() +
+#   xlab("Time step") + ylab("Patch") + labs(fill = "Mean\ntrait\nvalue") +
+#   theme_bw() +
+#   theme(legend.position = "bottom") +
+#   geom_vline(xintercept = 1000, lty = 2, color = "darkred")
+#
+# f3 <- df1_com %>% left_join(lh, by = "patch") %>% ggplot(aes(x = env, y = trait_cont)) +
+#   geom_point(alpha = 0.2, size = 1, stroke = 0) +
+#   geom_smooth() +
+#   geom_abline(slope = 1, intercept = 0, color = "red", lty = 2) + xlab("Environmental factor") + ylab("Individual trait")
+#
+# png("/media/od/OS/PersonalFiles/WORK/conferences/2025-ESA/slides-figs/s17.png", width = 9, height = 3, units = "in", res = 900)
+# ggarrange(f1, f2, f3, ncol = 3, nrow = 1)
+# dev.off()
 #
 # #
 #
@@ -484,11 +524,45 @@
 #     read_csv("../hpc_eft_cor/eft-test-results2.csv")
 #   )
 #
+# png("/media/od/OS/PersonalFiles/WORK/conferences/2025-ESA/slides-figs/s19.png", width = 4.8, height = 4.3, units = "in", res = 600)
 # test %>%
-#   # filter(importance > 0.2) %>%
+#   filter(importance > 0.2) %>%
 #   ggplot(aes(x = importance, y = test,
 #              color = factor(tr_type, levels = c("cont", "cat", "dist"), labels = c("Continuous", "Categorical", "Distribution")))) +
 #   geom_point(alpha = 0.2, stroke = 0) +
 #   geom_smooth() +
-#   labs(xlab = "Trait importance", ylab = "Test statistic", color = "Trait type") +
-#   geom_vline(xintercept = c(1, 0.75, 0.5, 0.2, 0.05))
+#   labs(color = "Trait type") +
+#   xlab("Trait importance") + ylab("Test statistic") +
+#   theme(legend.position = "top")
+# dev.off()
+#
+# htest <- read_csv("../hpc_eft_hyp/eft-hypothesis-results.csv") %>%
+#   mutate(draw = ifelse(draw == "null", "Null", "Observed")) %>%
+#   mutate(importance = paste("Cor =", importance))
+#
+# sapply(unique(htest$importance),
+#        function(j){
+#          n <- htest %>%
+#            filter(importance == j, draw == "Null") %>%
+#            .$test %>% sort()
+#
+#          x <- htest %>%
+#            filter(importance == j, draw == "Observed") %>%
+#            .$test %>% sort()
+#
+#          sapply(x, function(i) mean(n >= i)) %>% mean() %>% round(3)
+#        })
+#
+# png("/media/od/OS/PersonalFiles/WORK/conferences/2025-ESA/slides-figs/s20.png", width = 1.5*6.2, height = 1.5*2.3, units = "in", res = 600)
+# htest %>%
+#   ggplot(aes(x = test, fill = draw)) +
+#   geom_density(alpha = 0.5, bounds = c(0, Inf)) +
+#   xlim(0.01, 0.47) +
+#   xlab("Test statistic") + ylab("")+
+#   labs(fill = "Distribution") +
+#   facet_grid(. ~ importance) +
+#   theme(legend.position = "bottom",
+#         axis.title.y = element_blank(),
+#         axis.text.y = element_blank(),
+#         axis.ticks.y = element_blank())
+# dev.off()

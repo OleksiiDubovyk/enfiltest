@@ -15,28 +15,37 @@ export(rand_pair_diff)
 export(rao_distance)
 export(tree2phylmatr)
 export(ucon)
+import(clootl)
+import(devtools)
 import(dplyr)
 import(tidyverse)
-importFrom(ape,cophenetic.phylo)
-importFrom(ape,keep.tip.phylo)
-importFrom(ape,rtree)
-importFrom(dplyr,arrange)
-importFrom(dplyr,filter)
-importFrom(dplyr,mutate)
-importFrom(dplyr,select)
+importFrom(ape,
+  cophenetic.phylo,
+  keep.tip.phylo,
+  rtree
+)
+importFrom(dplyr,
+  arrange,
+  filter,
+  mutate,
+  select
+)
 importFrom(graphics,hist)
 importFrom(magrittr,"%>%")
-importFrom(magrittr,`%>%`)
 importFrom(methods,is)
 importFrom(purrr,map_dfr)
 importFrom(qpcR,akaike.weights)
-importFrom(scam,predict.scam)
-importFrom(scam,scam)
-importFrom(stats,approx)
-importFrom(stats,density)
-importFrom(stats,dnorm)
-importFrom(stats,rnorm)
-importFrom(stats,rpois)
-importFrom(stats,sd)
+importFrom(scam,
+  predict.scam,
+  scam
+)
+importFrom(stats,
+  approx,
+  density,
+  dnorm,
+  rnorm,
+  rpois,
+  sd
+)
 importFrom(tibble,tibble)
 importFrom(tidyr,expand_grid)
