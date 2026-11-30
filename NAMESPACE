@@ -33,7 +33,10 @@ importFrom(dplyr,
 importFrom(graphics,hist)
 importFrom(magrittr,"%>%")
 importFrom(methods,is)
-importFrom(purrr,map_dfr)
+importFrom(purrr,
+  map2_dbl,
+  map_dfr
+)
 importFrom(qpcR,akaike.weights)
 importFrom(scam,
   predict.scam,

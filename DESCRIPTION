@@ -1,11 +1,11 @@
 Package: enfiltest
 Type: Package
 Title: Detection of traits selected by environmental filters in community assembly
-Version: 0.1.0
+Version: 0.1.1
 Authors@R: c(
     person(
       "Oleksii", "Dubovyk",
-      email = "oadubovyk@gmail.com",
+      email = "odubovyk@tuta.io",
       role = c("aut", "cre")
     )
   )
@@ -29,5 +29,6 @@ Imports:
     clootl
 Suggests: 
     knitr,
-    rmarkdown
+    rmarkdown,
+    sensobol
 VignetteBuilder: knitr

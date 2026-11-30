@@ -708,50 +708,232 @@ where `eftest_filterabm.R` is the following R script:
 library(tidyverse)
 library(foreach)
 library(doParallel)
+library(sensobol)
 devtools::install_github("OleksiiDubovyk/FilterABM", force = T)
-devtools::install_github("OleksiiDubovyk/FilterABM", force = T)
+devtools::install_github("OleksiiDubovyk/enfiltest", force = T)
 library(FilterABM)
 library(enfiltest)
 
-random_importance <- c(runif(1000), runif(1000), runif(1000))
-trait_types <- c(rep("cont", 1000), rep("cat", 1000), rep("dist", 1000))
+# define the number of sampling points 
+N <- 2
 
+# generate a sampling space of niche clustering and dispersion
+random_importance <- sensobol::sobol_matrices(N = N, 
+                                params = c("clustering", "dispersion")) %>%
+  as_tibble()
+
+# call the environment
 df_env <- enfiltest::df1_env %>%
   mutate(x = patch, y = 0)
 
-df_trait_cat_dist <- enfiltest::df1_trait_cat_dist
-colnames(df_trait_cat_dist) <- 1:5
-rownames(df_trait_cat_dist) <- colnames(df_trait_cat_dist)
-
+# call the phylogeny
 df_phyl <- enfiltest::df1_phyl
 
-getdata_cat <- function(df_com){
+# call the distances between trait categories
+df_trait_cat_dist <- enfiltest::df1_trait_cat_dist
+colnames(df_trait_cat_dist) <- paste0("cat", 1:5)
+rownames(df_trait_cat_dist) <- colnames(df_trait_cat_dist)
 
+# define global correspondence between species and categorical/distributional trait
+# (we assume they are species-specific, not individual)
+df_regpool <- df1_regpool %>%
+  mutate(trait_cont = trait) %>%
+  select(-trait)
+df_regpool <- df_regpool %>%
+  mutate(trait_cat = case_when(
+    trait_cont < -4 ~ 1,
+    trait_cont >= -4 & trait_cont < -1.5 ~ 2,
+    trait_cont >= -1.5 & trait_cont < 1.5 ~ 3,
+    trait_cont >= 1.5 & trait_cont < 4 ~ 4,
+    trait_cont >= 4 ~ 5
+  ))
+df_regpool <- df_regpool %>%
+  mutate(trait_d1 = dnorm(x = trait_cont, mean = -5),
+         trait_d2 = dnorm(x = trait_cont, mean = -1.7),
+         trait_d3 = dnorm(x = trait_cont, mean = 1.7),
+         trait_d4 = dnorm(x = trait_cont, mean = 5)) %>%
+  mutate(trait_d1 = ifelse(trait_cont < -40, 1, trait_d1),
+         trait_d4 = ifelse(trait_cont > 40, 1, trait_d4)) %>%
+  mutate(mt = trait_d1 + trait_d2 + trait_d3 + trait_d4,
+         trait_d1 = (trait_d1/mt) %>% round(4),
+         trait_d2 = (trait_d2/mt) %>% round(4),
+         trait_d3 = (trait_d3/mt) %>% round(4),
+         trait_d4 = (trait_d4/mt) %>% round(4)) %>%
+  select(-mt)
+
+# make local environment conforming to FilterABM requirements
+lh <- df1_env %>%
+  mutate(res = 1000) %>%
+  FilterABM::FilterABM_lh()
+
+# initialize local community (fixed for all runs)
+lc = FilterABM::draw_lcom(mc = df1_regpool, lh = lh, nind = 100)
+
+# define data-generating function
+getdata <- function(clustering = 1, dispersion = 1){
   tryCatch({
-    df_com <- df_com %>%
-      group_by(species) %>%
-      mutate(trait_cat = mean(trait_cont)) %>%
+    
+    # run simulation of environmental filtering
+    runsim <- FilterABM::run_sim(mc = df1_regpool,
+                      lh = lh,
+                      lc = lc,
+                      nsteps = 1500,
+                      progress_bar = F,
+                      reproduction = 25, expenditure = 0.7, intake = 3,
+                      recruitment = 0.1, dispersal = 1,
+                      res_input = 20,
+                      clustering = clustering, 
+                      dispersion = dispersion)
+    
+    # subsampling of individuals to account for rarefaction effects
+    runsim$lcs <- runsim$lcs %>%
+      filter(timestep > 1000)
+    if (nrow(runsim$lcs) > 10000){
+      runsim$lcs <- runsim$lcs[sample(1:nrow(runsim$lcs), 10000, replace = F),]
+    }
+    
+    # resulting community
+    # in a format typical for empirical studies
+    com <- runsim$lcs %>%
+      select(-c(trait, mass, timestep)) %>%
+      group_by(species, patch) %>%
+      summarise(n = n()) %>%
+      left_join(
+        df_regpool %>% select(-c(abundance, trait_sd)),
+        by = "species"
+      ) %>%
+      mutate(species = paste0("t", species),
+             trait_cat = paste0("cat", trait_cat)) %>%
       ungroup() %>%
-      mutate(trait_cat = kmeans(x = trait_cat, centers = c(-4.5, -3, -1, 1.5, 3.5))$cluster)
+      left_join(select(lh, -res), by = "patch")
+    
+    # number of iterations to estimate p value
+    n <- 10
+    
+    # continuous trait
+    t_cont <- eftest(
+      rep = 1, npairs = 500,
+      comdata = com,
+      envdata = df_env,
+      env_idx = "env",
+      com_idx = "patch",
+      trait_idx = "trait_cont",
+      taxa_idx = "species",
+      abun_idx = "n",
+      x_idx = "x",
+      y_idx = "y",
+      trait_FUN = dist_cont,
+      phyl_FUN = dist_phyl,
+      phtree = df_phyl
+    )
+    
+    t_cont0 <- eftest(
+      rep = n, npairs = 500,
+      comdata = com,
+      envdata = df_env %>%
+        mutate(x = patch, y = 0, env = sample(env)),
+      env_idx = "env",
+      com_idx = "patch",
+      trait_idx = "trait_cont",
+      taxa_idx = "species",
+      abun_idx = "n",
+      x_idx = "x",
+      y_idx = "y",
+      trait_FUN = dist_cont,
+      phyl_FUN = dist_phyl,
+      phtree = df_phyl
+    )
 
-    eftest(
-      rep = 1, npairs = 1000,
-      comdata = df_com,
+    p_cont = length(t_cont0[t_cont0 >= t_cont])/n
+    
+    # categorical trait
+    
+    t_cat <- eftest(
+      rep = 1, npairs = 500,
+      comdata = com,
       envdata = df_env,
       env_idx = "env",
       com_idx = "patch",
       trait_idx = "trait_cat",
       taxa_idx = "species",
-      abun_idx = NULL,
+      abun_idx = "n",
       x_idx = "x",
       y_idx = "y",
-      trait_FUN = enfiltest::dist_cat,
-      phyl_FUN = enfiltest::dist_phyl,
-      phtree = df1_phyl,
+      trait_FUN = dist_cat,
+      phyl_FUN = dist_phyl,
+      phtree = df_phyl,
       dmatrix = df_trait_cat_dist
     )
+    
+    t_cat0 <- eftest(
+      rep = n, npairs = 500,
+      comdata = com,
+      envdata = df_env %>%
+        mutate(x = patch, y = 0, env = sample(env)),
+      env_idx = "env",
+      com_idx = "patch",
+      trait_idx = "trait_cat",
+      taxa_idx = "species",
+      abun_idx = "n",
+      x_idx = "x",
+      y_idx = "y",
+      trait_FUN = dist_cat,
+      phyl_FUN = dist_phyl,
+      phtree = df_phyl,
+      dmatrix = df_trait_cat_dist
+    )
+    
+    p_cat = length(t_cat0[t_cat0 >= t_cat])/n
+    
+    # distributional trait
+    
+    t_dist = eftest(
+      rep = 1, npairs = 500,
+      comdata = com,
+      envdata = df_env,
+      env_idx = "env",
+      com_idx = "patch",
+      trait_idx = c("trait_d1", "trait_d2", "trait_d3", "trait_d4"),
+      taxa_idx = "species",
+      abun_idx = "n",
+      x_idx = "x",
+      y_idx = "y",
+      trait_FUN = dist_distr,
+      phyl_FUN = dist_phyl,
+      phtree = df_phyl
+    )
+    
+    t_dist0 = eftest(
+      rep = n, npairs = 500,
+      comdata = com,
+      envdata = df_env %>%
+        mutate(x = patch, y = 0, env = sample(env)),
+      env_idx = "env",
+      com_idx = "patch",
+      trait_idx = c("trait_d1", "trait_d2", "trait_d3", "trait_d4"),
+      taxa_idx = "species",
+      abun_idx = "n",
+      x_idx = "x",
+      y_idx = "y",
+      trait_FUN = dist_distr,
+      phyl_FUN = dist_phyl,
+      phtree = df_phyl
+    )
+      
+    p_dist = length(t_dist0[t_dist0 >= t_dist])/n
+    
+    return(
+      tibble(t_cont = t_cont, p_cont = p_cont, 
+           t_cat = t_cat, p_cat = p_cat, 
+           t_dist = t_dist, p_dist = p_dist)
+    )
+    
   },
-  error = function(cond) {NA}
+  
+  error = function(cond) {
+    tibble(t_cont = NA, p_cont = NA, t_cat = NA, p_cat = NA, t_dist = NA, p_dist = NA)
+  }
+  
   )
 }
 
@@ -759,82 +941,18 @@ num_cores <- detectCores()
 cl <- makeCluster(num_cores - 1)
 registerDoParallel(cl)
 
-test <- foreach(i = c(1, 1001, 2001),
-                .combine = c, .verbose = F, .packages = c("tidyverse", "FilterABM", "enfiltest")
+test <- foreach(i = 1:nrow(random_importance),
+                .combine = rbind, .verbose = F, .packages = c("tidyverse", "FilterABM", "enfiltest")
 ) %dopar%{
 
-  df_com <- enfiltest::df1_com %>%
-    select(species, patch, trait_cont) %>%
-    mutate(n = 1,
-           trait_cont = FilterABM::simcor(trait_cont, ymean = mean(trait_cont), ysd = sd(trait_cont), correlation = random_importance[i]))
-
-  if (trait_types[i] == "cat"){
-
-    getdata_cat(df_com)
-
-  }else if (trait_types[i] == "cat"){
-
-    df_com <- df_com %>%
-      group_by(species) %>%
-      mutate(mt = mean(trait_cont)) %>%
-      ungroup() %>%
-      mutate(trait_d1 = dnorm(x = mt, mean = -5),
-             trait_d2 = dnorm(x = mt, mean = -1.7),
-             trait_d3 = dnorm(x = mt, mean = 1.7),
-             trait_d4 = dnorm(x = mt, mean = 5)) %>%
-      mutate(mt = trait_d1 + trait_d2 + trait_d3 + trait_d4,
-             trait_d1 = (trait_d1/mt) %>% round(4),
-             trait_d2 = (trait_d2/mt) %>% round(4),
-             trait_d3 = (trait_d3/mt) %>% round(4),
-             trait_d4 = (trait_d4/mt) %>% round(4)) %>%
-      select(-mt)
-
-    eftest(
-      rep = 1, npairs = 1000,
-      comdata = df_com,
-      envdata = df_env,
-      env_idx = "env",
-      com_idx = "patch",
-      trait_idx = c("trait_d1", "trait_d2", "trait_d3", "trait_d4"),
-      taxa_idx = "species",
-      abun_idx = NULL,
-      x_idx = "x",
-      y_idx = "y",
-      trait_FUN = enfiltest::dist_distr,
-      phyl_FUN = enfiltest::dist_phyl,
-      phtree = df1_phyl
-    )
-
-  }else{
-
-    eftest(
-      rep = 1, npairs = 1000,
-      comdata = df_com,
-      envdata = df_env,
-      env_idx = "env",
-      com_idx = "patch",
-      trait_idx = "trait_cont",
-      taxa_idx = "species",
-      abun_idx = NULL,
-      x_idx = "x",
-      y_idx = "y",
-      trait_FUN = enfiltest::dist_cont,
-      phyl_FUN = enfiltest::dist_phyl,
-      phtree = df1_phyl
-    )
-
-  }
-
-
+  getdata(clustering = random_importance$clustering[i], dispersion = random_importance$dispersion[i])
 
 }
 
 stopCluster(cl)
 
-tibble(
-  importance = random_importance,
-  tr_type = trait_types,
-  test = test
+bind_cols(
+  random_importance, test
 ) %>%
   write_csv("./eft-test-results.csv")
 ```

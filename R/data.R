@@ -94,3 +94,15 @@
 #' @source
 #' \code{df1_trait_cat_dist <- outer(c(-4.5, -3, -1, 1.5, 3.5), c(-4.5, -3, -1, 1.5, 3.5), '-') \%>\% abs()}
 "df1_trait_cat_dist"
+
+#' Regional pool
+#'
+#' A regional pool of 450 species averaged over 500 iterations with the following parameters:
+#' env_mean_mc = 0, env_sd_mc = 20, cauchy = 10, trait_sds = 0.01, max_abun = 1e6
+#'
+#' @format
+#' A 450x4 tibble with the columns corresponding to species
+#'
+#' @source
+#' FilterABM
+"df1_regpool"

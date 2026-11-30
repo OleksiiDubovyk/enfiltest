@@ -27,24 +27,40 @@
 #' dist_cont(df1, df2, trait_idx = "trait", abun_idx = "n")
 dist_cont <- function(df1, df2, trait_idx, abun_idx = NULL){
 
-  if (length(trait_idx) != 1) stop("'trait_idx' argument in dist_cont() does NOT have length 1; only one trait can be supplied\n", call. = FALSE)
+  if (length(trait_idx) != 1) stop("'trait_idx' argument in dist_cont() does NOT have length 1; exactly one trait must be supplied\n", call. = FALSE)
 
   t1 <- df1[, trait_idx] %>% unlist() %>% unname()
   t2 <- df2[, trait_idx] %>% unlist() %>% unname()
 
-  mx <- outer(t1, t2, '-') %>% abs()
-
-  if (!is.null(abun_idx)){
+  if (is.null(abun_idx)){
+    p1 <- 1/length(t1); p2 <- 1/length(t2)
+  }else{
     p1 <- (unlist(df1[, abun_idx])/sum(df1[, abun_idx])) %>% unname()
     p2 <- (unlist(df2[, abun_idx])/sum(df2[, abun_idx])) %>% unname()
-    return(
-      sum(mx * outer(p1, p2))
-    )
-  }else{
-    return(
-      mean(mx)
-    )
   }
+
+  expanded <- expand_grid(t1, t2) %>%
+    mutate(d = abs(t1 - t2)) %>%
+    bind_cols(
+      expand_grid(p1, p2)
+    ) %>%
+    mutate(wd = p1 * p2 * d)
+
+  return(sum(expanded$wd))
+  #
+  # mx <- outer(t1, t2, '-') %>% abs()
+  #
+  # if (!is.null(abun_idx)){
+  #   p1 <- (unlist(df1[, abun_idx])/sum(df1[, abun_idx])) %>% unname()
+  #   p2 <- (unlist(df2[, abun_idx])/sum(df2[, abun_idx])) %>% unname()
+  #   return(
+  #     sum(mx * outer(p1, p2))
+  #   )
+  # }else{
+  #   return(
+  #     mean(mx)
+  #   )
+  # }
 
 }
 
@@ -57,6 +73,8 @@ dist_cont <- function(df1, df2, trait_idx, abun_idx = NULL){
 #' @param dmatrix Square matrix; distance matrix between the values of the categorical trait; make sure that col/row-names are the same as all possible trait values
 #'
 #' @returns A mean distance (as specified in distance matrix) between all individual traits across the two communities.
+#'
+#' @importFrom purrr map2_dbl
 #'
 #' @export
 #'
@@ -75,6 +93,9 @@ dist_cat <- function(df1, df2, trait_idx, abun_idx = NULL, dmatrix){
   if (length(trait_idx) != 1) stop("'trait_idx' argument in dist_cat() does NOT have length 1; only one trait can be supplied\n", call. = FALSE)
   if (!setequal(colnames(dmatrix), rownames(dmatrix))) stop("colnames and ronwames of `dmatrix` argument in dist_cat() should be the same\n", call. = FALSE)
 
+  df1 <- df1 %>% group_by_at(trait_idx) %>% summarize_at(abun_idx, sum)
+  df2 <- df2 %>% group_by_at(trait_idx) %>% summarize_at(abun_idx, sum)
+
   t1 <- df1[, trait_idx] %>% unlist() %>% unname()
   t2 <- df2[, trait_idx] %>% unlist() %>% unname()
 
@@ -83,23 +104,26 @@ dist_cat <- function(df1, df2, trait_idx, abun_idx = NULL, dmatrix){
     stop(paste0("some trait values from 'df1' or 'df2' are not indexed in 'dmatrix'; look for the following trait values:\n", paste(extratraits, collapse = ", "), "\n"))
   }
 
-  if (!is.null(abun_idx)){
-    p1 <- (unlist(df1[, abun_idx])) %>% unname()
-    p2 <- (unlist(df2[, abun_idx])) %>% unname()
-
-    t1 <- rep(t1, times = p1)
-    t2 <- rep(t2, times = p2)
+  if (is.null(abun_idx)){
+    p1 <- 1; p2 <- 1
+  }else{
+    p1 <- df1[, abun_idx] %>% unlist() %>% unname()
+    p2 <- df2[, abun_idx] %>% unlist() %>% unname()
   }
 
-  d <- expand.grid(t1, t2) %>%
-    as_tibble() %>%
-    group_by(.data$Var1, .data$Var2) %>%
-    summarise(n = n(), .groups = "drop") %>%
-    ungroup()
-  d$d <- sapply(1:nrow(d), function(i) dmatrix[unlist(d[i, "Var1"]), unlist(d[i, "Var2"])])
-  return(
-    sum((d$n/sum(d$n)) * d$d)
-  )
+  p1 <- p1/sum(p1)
+  p2 <- p2/sum(p2)
+
+  expanded <- expand_grid(t1, t2) %>%
+    bind_cols(
+      expand_grid(p1, p2)
+    ) %>%
+    mutate(p1p2 = p1*p2,
+           w = p1p2/sum(p1p2)) %>%
+    mutate(distance = map2_dbl(t1, t2, function(i, j) dmatrix[i, j])) %>%
+    mutate(wdistance = w * distance)
+
+  return(sum(expanded$wdistance))
 
 }
 
